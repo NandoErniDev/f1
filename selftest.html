@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<title>APEX GP self test</title>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<pre id="out">starting</pre>
+<script type="module">
+import * as THREE from 'three';
+import { createTrack } from './js/track.js';
+import { FX } from './js/fx.js';
+import { Race } from './js/race.js';
+
+const out = document.getElementById('out');
+const noop = () => {};
+const log = [];
+const hud = {
+  update: noop, setStartLights: noop, hideStartLights: noop, showResults: noop,
+  hideResults: noop, show: noop, hide: noop, hideOverlay: noop, message: noop
+};
+const audio = { update: noop, crash: noop, start: noop, toggleMute: noop };
+
+function report(state, text) {
+  out.textContent = 'RESULT ' + state + '\n' + text + '\n' + log.join('\n');
+}
+
+window.addEventListener('error', (event) => report('ERROR', String(event.message)));
+
+try {
+  const scene = new THREE.Scene();
+  const track = createTrack(scene);
+  log.push('track: samples=' + track.samples.length + ' length=' + track.length.toFixed(1) + ' lights=' + track.startLights.length);
+
+  const probe = track.sampleAt(track.length * 0.3);
+  const found = track.locate(probe.pos, null);
+  log.push('locate: surface=' + found.surface + ' lateral=' + found.lateral.toFixed(2) + ' index=' + found.index);
+
+  const fx = new FX(scene);
+  const race = new Race(scene, track, fx, hud, audio);
+  log.push('race: cars=' + race.cars.length + ' playerS=' + race.player.currentS.toFixed(1) + ' grid=' + (race.player.lap));
+
+  race.startRace();
+  race.countdown = 5;
+
+  const inputs = [
+    { throttle: 1, brake: 0, steer: 0, drs: false },
+    { throttle: 1, brake: 0, steer: 0.25, drs: true },
+    { throttle: 0.6, brake: 0.8, steer: 0.4, drs: false }
+  ];
+  for (let i = 0; i < 900; i++) {
+    race.update(1 / 60, inputs[Math.floor(i / 300) % inputs.length]);
+  }
+
+  const player = race.player;
+  log.push('sim: state=' + race.state + ' pos=' + race.playerPosition + ' lap=' + player.lap + ' speed=' + player.speedKmh.toFixed(0) + ' s=' + player.currentS.toFixed(1) + ' impact=' + player.impact.toFixed(2));
+  log.push('ai: ' + race.cars.slice(1).map((car) => car.name + ':' + car.lap + '/' + car.speedKmh.toFixed(0)).join(' '));
+
+  fx.sparks({ x: player.pos.x, z: player.pos.z }, 12);
+  fx.addSkid({ x: player.pos.x, z: player.pos.z }, player.heading);
+  fx.update(1 / 60);
+  log.push('fx: ok');
+
+  const ranked = race.updatePositions();
+  log.push('ranking: ' + ranked.map((car) => car.name).join(' > '));
+
+  report('OK', 'all systems built and simulated');
+} catch (error) {
+  report('ERROR', error && error.stack ? error.stack : String(error));
+}
+</script>
+</body>
+</html>
