@@ -30,7 +30,7 @@ function boot() {
   const camera = new THREE.PerspectiveCamera(57, window.innerWidth / window.innerHeight, 0.1, 3200);
   camera.position.set(0, 6, -20);
 
-  const sunDirection = new THREE.Vector3(0.52, 0.62, 0.32).normalize();
+  const sunDirection = new THREE.Vector3(0.5, 0.62, 0.33).normalize();
 
   const skyUniforms = {
     topColor: { value: new THREE.Color(0x1a5cb0) },
@@ -47,10 +47,9 @@ function boot() {
       depthWrite: false,
       fog: false,
       vertexShader: `
-        varying vec3 vWorldPosition;
+        varying vec3 vSkyDir;
         void main() {
-          vec4 world = modelMatrix * vec4(position, 1.0);
-          vWorldPosition = world.xyz;
+          vSkyDir = position;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }
       `,
@@ -59,9 +58,9 @@ function boot() {
         uniform vec3 horizonColor;
         uniform vec3 sunColor;
         uniform vec3 sunDirection;
-        varying vec3 vWorldPosition;
+        varying vec3 vSkyDir;
         void main() {
-          vec3 dir = normalize(vWorldPosition);
+          vec3 dir = normalize(vSkyDir);
           float height = clamp(dir.y, 0.0, 1.0);
           vec3 color = mix(horizonColor, topColor, pow(height, 0.5));
           float facing = max(dot(dir, normalize(sunDirection)), 0.0);
@@ -97,7 +96,7 @@ function boot() {
       fog: false
     })
   );
-  sunSprite.scale.set(280, 280, 1);
+  sunSprite.scale.set(300, 300, 1);
   scene.add(sunSprite);
 
   const hemisphere = new THREE.HemisphereLight(0xbed9f5, 0x3d4a33, 0.55);
@@ -115,6 +114,7 @@ function boot() {
   sun.shadow.camera.bottom = -95;
   sun.shadow.camera.near = 1;
   sun.shadow.camera.far = 480;
+  sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.035;
   scene.add(sun);
@@ -233,11 +233,15 @@ function boot() {
 
   function syncSun() {
     const player = race.player;
-    sun.position.set(player.pos.x + 95, 155, player.pos.z + 62);
+    sun.position.set(player.pos.x + 110, 150, player.pos.z + 68);
     sun.target.position.set(player.pos.x, 0, player.pos.z);
     sun.target.updateMatrixWorld();
-    sky.position.set(player.pos.x, 0, player.pos.z);
-    sunSprite.position.set(player.pos.x + 950, 760, player.pos.z + 560);
+    sky.position.copy(camera.position);
+    sunSprite.position.set(
+      camera.position.x + sunDirection.x * 1500,
+      camera.position.y + sunDirection.y * 1500,
+      camera.position.z + sunDirection.z * 1500
+    );
   }
 
   let lastTime = performance.now();
@@ -247,6 +251,17 @@ function boot() {
     lastTime = now;
 
     race.update(dt, readInput());
+
+    if (race.state === 'countdown') {
+      audio.update({
+        rpm: 5600 + Math.sin(race.countdown * 7) * 1400,
+        throttle: 0.45 + Math.sin(race.countdown * 5) * 0.25,
+        speedRatio: 0,
+        slip: 0,
+        running: false
+      });
+    }
+
     updateCamera(dt);
     syncSun();
     renderer.render(scene, camera);
@@ -259,6 +274,14 @@ function boot() {
   loading.style.display = 'none';
   requestAnimationFrame(frame);
 }
+
+window.addEventListener('error', (event) => {
+  if (!event.message) return;
+  const loading = document.getElementById('loading');
+  if (!loading) return;
+  loading.style.display = 'block';
+  loading.textContent = 'Fehler: ' + event.message;
+});
 
 try {
   boot();
