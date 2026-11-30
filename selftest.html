@@ -35,37 +35,42 @@ try {
   const track = createTrack(scene);
   log.push('track: samples=' + track.samples.length + ' length=' + track.length.toFixed(1) + ' lights=' + track.startLights.length);
 
+  const limits = track.samples.map((sample) => sample.speedLimit);
+  const min = Math.min.apply(null, limits);
+  const max = Math.max.apply(null, limits);
+  const avg = limits.reduce((sum, value) => sum + value, 0) / limits.length;
+  const fast = limits.filter((value) => value > 70).length;
+  log.push('speed limits m/s: min=' + min.toFixed(1) + ' max=' + max.toFixed(1) + ' avg=' + avg.toFixed(1) + ' fast70=' + fast + '/' + limits.length);
+
   const probe = track.sampleAt(track.length * 0.3);
   const found = track.locate(probe.pos, null);
   log.push('locate: surface=' + found.surface + ' lateral=' + found.lateral.toFixed(2) + ' index=' + found.index);
 
   const fx = new FX(scene);
   const race = new Race(scene, track, fx, hud, audio);
-  log.push('race: cars=' + race.cars.length + ' playerS=' + race.player.currentS.toFixed(1) + ' grid=' + (race.player.lap));
+  log.push('race: cars=' + race.cars.length + ' playerS=' + race.player.currentS.toFixed(1) + ' grid=' + race.player.lap);
 
   race.startRace();
   race.countdown = 5;
-
   const inputs = [
     { throttle: 1, brake: 0, steer: 0, drs: false },
     { throttle: 1, brake: 0, steer: 0.25, drs: true },
     { throttle: 0.6, brake: 0.8, steer: 0.4, drs: false }
   ];
-  for (let i = 0; i < 900; i++) {
-    race.update(1 / 60, inputs[Math.floor(i / 300) % inputs.length]);
+  for (let i = 0; i < 900; i++) race.update(1 / 60, inputs[Math.floor(i / 300) % inputs.length]);
+  log.push('first sim: state=' + race.state + ' pos=' + race.playerPosition + ' lap=' + race.player.lap + ' speed=' + race.player.speedKmh.toFixed(0));
+
+  race.startRace();
+  race.countdown = 5;
+  let frames = 0;
+  const maxFrames = 60 * 150;
+  while (frames < maxFrames && race.state !== 'finished') {
+    race.update(1 / 60, race.aiInput(race.player));
+    frames++;
   }
-
   const player = race.player;
-  log.push('sim: state=' + race.state + ' pos=' + race.playerPosition + ' lap=' + player.lap + ' speed=' + player.speedKmh.toFixed(0) + ' s=' + player.currentS.toFixed(1) + ' impact=' + player.impact.toFixed(2));
-  log.push('ai: ' + race.cars.slice(1).map((car) => car.name + ':' + car.lap + '/' + car.speedKmh.toFixed(0)).join(' '));
-
-  fx.sparks({ x: player.pos.x, z: player.pos.z }, 12);
-  fx.addSkid({ x: player.pos.x, z: player.pos.z }, player.heading);
-  fx.update(1 / 60);
-  log.push('fx: ok');
-
-  const ranked = race.updatePositions();
-  log.push('ranking: ' + ranked.map((car) => car.name).join(' > '));
+  log.push('long sim: seconds=' + (frames / 60).toFixed(1) + ' state=' + race.state + ' lap=' + player.lap + ' best=' + (player.bestLap ? player.bestLap.toFixed(2) : 'none') + ' pos=' + race.playerPosition);
+  log.push('cars: ' + race.cars.map((car) => car.name + '=' + car.lap + (car.bestLap ? '(' + car.bestLap.toFixed(1) + 's)' : '')).join(' '));
 
   report('OK', 'all systems built and simulated');
 } catch (error) {
